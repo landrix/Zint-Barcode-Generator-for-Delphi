@@ -1855,10 +1855,14 @@ begin
 		est_binlen := qr_calc_binlen(version, mode, jisdata, _length, gs1);
 	end;
 
-	// Ensure maxium error correction capacity
-	if(est_binlen <= qr_data_codewords_M[version - 1]) then ecc_level := LEVEL_M;
-	if(est_binlen <= qr_data_codewords_Q[version - 1]) then ecc_level := LEVEL_Q;
-	if(est_binlen <= qr_data_codewords_H[version - 1]) then ecc_level := LEVEL_H;
+	// Ensure maximum error correction capacity unless user-specified. est_binlen is in bits,
+	// the qr_data_codewords_* tables in codewords.
+	if not ((symbol.option_1 >= 1) and (symbol.option_1 <= 4)) then
+	begin
+		if (est_binlen <= 8 * qr_data_codewords_H[version - 1]) then ecc_level := LEVEL_H
+		else if (est_binlen <= 8 * qr_data_codewords_Q[version - 1]) then ecc_level := LEVEL_Q
+		else if (est_binlen <= 8 * qr_data_codewords_M[version - 1]) then ecc_level := LEVEL_M;
+	end;
 
 	target_binlen := qr_data_codewords_L[version - 1]; blocks := qr_blocks_L[version - 1];
 	case(ecc_level) of
