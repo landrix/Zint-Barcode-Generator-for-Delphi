@@ -26,6 +26,10 @@ uses
 function qr_code(symbol : zint_symbol; source : TArrayOfByte; _length : Integer): Integer;
 function microqr(symbol : zint_symbol; source : TArrayOfByte; _length : Integer): Integer;
 function rmqr(symbol : zint_symbol; source : TArrayOfByte; _length : Integer): Integer;
+{$IFDEF ZINT_TEST}
+{ Test hook, as ZINT_TEST in the C library: the QR mask penalty of a 0/1 module array }
+function zint_test_qr_evaluate(const local : TArrayOfByte; size : NativeInt) : NativeInt;
+{$ENDIF}
 
 implementation
 
@@ -1437,261 +1441,249 @@ begin
 	until not (i < n);
 end;
 
-function evaluate(var grid : TArrayOfByte; size : NativeInt; pattern : NativeInt) : NativeInt;
-var
-  block : NativeInt;
-  _result : NativeInt;
-  state : Char;
-  p : NativeInt;
-  dark_mods : NativeInt;
-  percentage, k : NativeInt;
-  local : TArrayOfChar;
-begin
-	_result := 0;
-
-	SetLength(local, size * size);
-
-	for var x := 0 to size - 1 do
-  begin
-		for var y := 0 to size - 1 do
-    begin
-			case pattern of
-				0: if (grid[(y * size) + x] and $01)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				1: if (grid[(y * size) + x] and $02)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				2: if (grid[(y * size) + x] and $04)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				3: if (grid[(y * size) + x] and $08)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				4: if (grid[(y * size) + x] and $10)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				5: if (grid[(y * size) + x] and $20)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				6: if (grid[(y * size) + x] and $40)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-				7: if (grid[(y * size) + x] and $80)<>0 then local[(y * size) + x] := '1' else local[(y * size) + x] := '0';
-			end;
-		end;
-	end;
-
-	// Test 1: Adjacent modules in row/column in same colour
-	// Vertical
-	for var x := 0 to size - 1 do
-  begin
-		state := local[x];
-		block := 0;
-		for var y := 0 to size - 1 do
-    begin
-			if (local[(y * size) + x] = state) then
-        inc(block)
-			else
-      begin
-				if(block > 5) then
-					inc(_result, (3 + block));
-
-				block := 0;
-				state := local[(y * size) + x];
-			end;
-		end;
-		if(block > 5) then
-			inc(_result, (3 + block));
-	end;
-
-	// Horizontal
-	for var y := 0 to size - 1 do
-  begin
-		state := local[y * size];
-		block := 0;
-		for var x := 0 to size - 1 do
-    begin
-			if(local[(y * size) + x] = state) then
-				inc(block)
-      else
-      begin
-				if(block > 5) then
-					inc(_result,  (3 + block));
-
-				block := 0;
-				state := local[(y * size) + x];
-			end;
-		end;
-		if(block > 5) then
-			inc(_result, (3 + block));
-	end;
-
-	// Test 2 is not implimented
-
-	// Test 3: 1:1:3:1:1 ratio pattern in row/column
-	// Vertical
-	for var x := 0 to size - 1 do
-  begin
-		for var y := 0 to (size - 7) - 1 do
-    begin
-			p := 0;
-			if(local[(y * size) + x] = '1') then inc(p, $40);
-			if(local[((y + 1) * size) + x] = '1') then inc(p, $20);
-			if(local[((y + 2) * size) + x] = '1') then inc(p, $10);
-			if(local[((y + 3) * size) + x] = '1') then inc(p, $08);
-			if(local[((y + 4) * size) + x] = '1') then inc(p, $04);
-			if(local[((y + 5) * size) + x] = '1') then inc(p, $02);
-			if(local[((y + 6) * size) + x] = '1') then inc(p, $01);
-			if(p = $5d) then
-				inc(_result, 40);
-		end;
-	end;
-
-	// Horizontal
-	for var y := 0 to size - 1 do
-  begin
-		for var x := 0 to (size - 7) - 1 do
-    begin
-			p := 0;
-			if(local[(y * size) + x] = '1') then inc(p, $40);
-			if(local[(y * size) + x + 1] = '1') then inc(p, $20);
-			if(local[(y * size) + x + 2] = '1') then inc(p, $10);
-			if(local[(y * size) + x + 3] = '1') then inc(p, $08);
-			if(local[(y * size) + x + 4] = '1') then inc(p, $04);
-			if(local[(y * size) + x + 5] = '1') then inc(p, $02);
-			if(local[(y * size) + x + 6] = '1') then inc(p, $01);
-			if(p = $5d) then
-				inc(_result, 40);
-		end;
-	end;
-
-	// Test 4: Proportion of dark modules in entire symbol
-	dark_mods := 0;
-	for var x := 0 to size - 1 do
-  begin
-		for var y := 0 to size - 1 do
-    begin
-			if (local[(y * size) + x] = '1') then
-				inc(dark_mods);
-		end;
-	end;
-	percentage := 100 * (dark_mods div (size * size));
-	if(percentage <= 50) then
-  	k := ((100 - percentage) - 50) div 5
-	else
-		k := (percentage - 50) div 5;
-
-	inc(_result, 10 * k);
-
-	Result:= _result;
-end;
-
-function apply_bitmask(var grid : TArrayOfByte; size : NativeInt) : NativeInt;
-var
-  p : Byte;
-  penalty : TArrayOfInteger;
-  best_val, best_pattern : NativeInt;
-  bit : NativeInt;
-  mask, eval : TArrayOfByte;
-begin
-  SetLength(penalty, 8);;
-  SetLength(mask, size * size);
-	SetLength(eval, size * size);
-
-	// Perform data masking
-	for var x := 0 to size-1 do
-  begin
-		for var y := 0 to size - 1 do
-    begin
-			mask[(y * size) + x] := $00;
-
-			if not ((grid[(y * size) + x] and $f0) <> 0) then
-      begin
-				if(((y + x) and 1) = 0) then inc(mask[(y * size) + x], $01);
-				if((y and 1) = 0) then inc(mask[(y * size) + x], $02);
-				if((x mod 3) = 0) then inc(mask[(y * size) + x], $04);
-				if(((y + x) mod 3) = 0) then inc(mask[(y * size) + x], $08);
-				if((((y div 2) + (x div 3)) and 1) = 0) then inc(mask[(y * size) + x], $10);
-				if((((y * x) and 1) + ((y * x) mod 3)) = 0) then inc(mask[(y * size) + x], $20);
-				if(((((y * x) and 1) + ((y * x) mod 3)) and 1) = 0) then inc(mask[(y * size) + x], $40);
-				if(((((y + x) and 1) + ((y * x) mod 3)) and 1) = 0) then inc(mask[(y * size) + x], $80);
-			end;
-		end;
-	end;
-
-	for var x := 0 to size - 1 do
-  begin
-		for var y := 0 to size - 1 do
-    begin
-			if(grid[(y * size) + x] and $01)<>0 then p := $ff else p := $00;
-
-			eval[(y * size) + x] := mask[(y * size) + x] xor p;
-		end;
-	end;
-
-
-	// Evaluate result
-	for var pattern := 0 to 7 do
-  	penalty[pattern] := evaluate(eval, size, pattern);
-
-	best_pattern := 0;
-	best_val := penalty[0];
-	for var pattern := 1 to 7 do
-  begin
-		if(penalty[pattern] < best_val) then
-    begin
-			best_pattern := pattern;
-			best_val := penalty[pattern];
-		end;
-	end;
-
-	// Apply mask
-	for var x := 0 to size - 1 do
-  begin
-		for var y := 0 to size - 1 do
-    begin
-			bit := 0;
-			case (best_pattern) of
-				0: if(mask[(y * size) + x] and $01)<>0 then bit := 1;
-				1: if(mask[(y * size) + x] and $02)<>0 then bit := 1;
-				2: if(mask[(y * size) + x] and $04)<>0 then bit := 1;
-				3: if(mask[(y * size) + x] and $08)<>0 then bit := 1;
-				4: if(mask[(y * size) + x] and $10)<>0 then bit := 1;
-				5: if(mask[(y * size) + x] and $20)<>0 then bit := 1;
-				6: if(mask[(y * size) + x] and $40)<>0 then bit := 1;
-				7: if(mask[(y * size) + x] and $80)<>0 then bit := 1;
-			end;
-			if(bit = 1) then
-      begin
-				if(grid[(y * size) + x] and $01)<>0 then
-        	grid[(y * size) + x] := $00
-				else
-					grid[(y * size) + x] := $01;
-			end;
-		end;
-	end;
-
-	Result:=best_pattern;
-end;
-
 procedure add_format_info(var grid : TArrayOfByte; size : NativeInt; ecc_level: NativeInt; pattern : NativeInt);
 var
   format : NativeInt;
   seq : Cardinal;
+
+  procedure OrBit(index : NativeInt; shift : NativeInt);
+  begin
+    grid[index] := grid[index] or Byte((seq shr shift) and $01);
+  end;
+
 begin
-	// Add format information to grid
-	format := pattern;
+  // Add format information to grid
+  format := pattern;
 
-	case(ecc_level) of
-		LEVEL_L: inc(format, $08);
-		LEVEL_Q: inc(format, $18);
-		LEVEL_H: inc(format, $10);
-	end;
+  case ecc_level of
+    LEVEL_L: format := format or $08;
+    LEVEL_Q: format := format or $18;
+    LEVEL_H: format := format or $10;
+  end;
 
-	seq := qr_annex_c[format];
+  seq := qr_annex_c[format];
 
-	for var i := 0 to 5 do
-		inc(grid[(i * size) + 8], (seq shr i) and $01);
+  for var i := 0 to 5 do
+    OrBit((i * size) + 8, i);
 
-	for var i := 0 to 7 do
-		inc(grid[(8 * size) + (size - i - 1)], (seq shr i) and $01);
+  for var i := 0 to 7 do
+    OrBit((8 * size) + (size - i - 1), i);
 
-	for var i := 0 to 5 do
-  	inc(grid[(8 * size) + (5 - i)], (seq shr (i + 9)) and $01);
+  for var i := 0 to 5 do
+    OrBit((8 * size) + (5 - i), i + 9);
 
-	for var i := 0 to 6 do
-		inc(grid[(((size - 7) + i) * size) + 8], (seq shr (i + 8)) and $01);
+  for var i := 0 to 6 do
+    OrBit((((size - 7) + i) * size) + 8, i + 8);
 
-	inc(grid[(7 * size) + 8], (seq shr 6) and $01);
-	inc(grid[(8 * size) + 8], (seq shr 7) and $01);
-	inc(grid[(8 * size) + 7], (seq shr 8) and $01);
+  OrBit((7 * size) + 8, 6);
+  OrBit((8 * size) + 8, 7);
+  OrBit((8 * size) + 7, 8);
+end;
+
+{ Mask penalty score (ISO/IEC 18004:2015 7.8.3), ported from Zint 2.16 qr_evaluate().
+  local holds one byte per module, 0 = light and 1 = dark, with the format information
+  already in place. }
+function evaluate(const local : TArrayOfByte; size : NativeInt) : NativeInt;
+
+  // Test 3 along one row or column: module p of the line is local[base + p * step]
+  function FinderLikePenalty(base : NativeInt; step : NativeInt) : NativeInt;
+
+    function Dark(p : NativeInt) : Boolean;
+    begin
+      Result := local[base + (p * step)] <> 0;
+    end;
+
+  begin
+    Result := 0;
+    var p := 0;
+    while p <= size - 7 do
+    begin
+      if Dark(p) and not Dark(p + 1) and Dark(p + 2) and Dark(p + 3) and Dark(p + 4)
+        and not Dark(p + 5) and Dark(p + 6) then
+      begin
+        // Pattern found, check before and after
+        var beforeCount := 0;
+        var b := p - 1;
+        while b >= p - 4 do
+        begin
+          if b < 0 then // Count < edge as light
+          begin
+            beforeCount := 4;
+            Break;
+          end;
+          if Dark(b) then
+            Break;
+          Inc(beforeCount);
+          Dec(b);
+        end;
+
+        if (beforeCount = 4) and ((p + 7 >= size) or not Dark(p + 7)) then // Need >= 1 light after
+          Inc(Result, 40) // Pattern is preceded by light area 4 modules wide
+        else if beforeCount > 0 then // Need >= 1 light before
+        begin
+          var afterCount := 0;
+          var a := p + 7;
+          while a <= p + 10 do
+          begin
+            if a >= size then // Count > edge as light
+            begin
+              afterCount := 4;
+              Break;
+            end;
+            if Dark(a) then
+              Break;
+            Inc(afterCount);
+            Inc(a);
+          end;
+          if afterCount = 4 then
+            Inc(Result, 40); // Pattern is followed by light area 4 modules wide
+        end;
+
+        Inc(p, 3); // Skip to next possible match
+      end;
+      Inc(p);
+    end;
+  end;
+
+var
+  block : NativeInt;
+  state : Byte;
+  dark_mods : NativeInt;
+begin
+  Result := 0;
+
+  // Test 1: Adjacent modules in row/column in same colour
+  // Vertical
+  for var x := 0 to size - 1 do
+  begin
+    block := 0;
+    state := 0;
+    for var y := 0 to size - 1 do
+    begin
+      if local[(y * size) + x] = state then
+        Inc(block)
+      else
+      begin
+        if block >= 5 then
+          Inc(Result, block - 2);
+        block := 1;
+        state := local[(y * size) + x];
+      end;
+    end;
+    if block >= 5 then
+      Inc(Result, block - 2);
+  end;
+
+  // Horizontal
+  dark_mods := 0; // Count dark modules simultaneously (see Test 4 below)
+  for var y := 0 to size - 1 do
+  begin
+    block := 0;
+    state := 0;
+    for var x := 0 to size - 1 do
+    begin
+      if local[(y * size) + x] = state then
+        Inc(block)
+      else
+      begin
+        if block >= 5 then
+          Inc(Result, block - 2);
+        block := 1;
+        state := local[(y * size) + x];
+      end;
+      if state <> 0 then
+        Inc(dark_mods);
+    end;
+    if block >= 5 then
+      Inc(Result, block - 2);
+  end;
+
+  // Test 2: Block of modules in same colour
+  for var x := 0 to size - 2 do
+    for var y := 0 to size - 2 do
+    begin
+      var k := local[(y * size) + x];
+      if (k = local[((y + 1) * size) + x]) and (k = local[(y * size) + x + 1])
+        and (k = local[((y + 1) * size) + x + 1]) then
+        Inc(Result, 3);
+    end;
+
+  // Test 3: 1:1:3:1:1 ratio pattern in row/column - counted as a module ratio, not a
+  // multiple-module ratio (2:2:6:2:2 etc. do not count), as Zint does and BWIPP does not
+  for var x := 0 to size - 1 do
+    Inc(Result, FinderLikePenalty(x, size)); // Vertical
+  for var y := 0 to size - 1 do
+    Inc(Result, FinderLikePenalty(y * size, 1)); // Horizontal
+
+  // Test 4: Proportion of dark modules in entire symbol, 10 points per full 5% step away
+  // from 50%. Exact integer form of C's (int) (fabsf(percentage - 50.0f) / 5.0f).
+  Inc(Result, 10 * (Abs((100 * dark_mods) - (50 * size * size)) div (5 * size * size)));
+end;
+
+{$IFDEF ZINT_TEST}
+function zint_test_qr_evaluate(const local : TArrayOfByte; size : NativeInt) : NativeInt;
+begin
+  Result := evaluate(local, size);
+end;
+{$ENDIF}
+
+function apply_bitmask(var grid : TArrayOfByte; size : NativeInt; ecc_level : NativeInt) : NativeInt;
+var
+  mask, local : TArrayOfByte;
+  best_val, best_pattern : NativeInt;
+begin
+  SetLength(mask, size * size);
+  SetLength(local, size * size);
+
+  // Perform data masking: bit n of mask[] is set where mask pattern n inverts the module
+  for var x := 0 to size - 1 do
+  begin
+    for var y := 0 to size - 1 do
+    begin
+      mask[(y * size) + x] := $00;
+
+      if (grid[(y * size) + x] and $f0) = 0 then // Exclude areas not to be masked
+      begin
+        if (((y + x) and 1) = 0) then inc(mask[(y * size) + x], $01);
+        if ((y and 1) = 0) then inc(mask[(y * size) + x], $02);
+        if ((x mod 3) = 0) then inc(mask[(y * size) + x], $04);
+        if (((y + x) mod 3) = 0) then inc(mask[(y * size) + x], $08);
+        if ((((y div 2) + (x div 3)) and 1) = 0) then inc(mask[(y * size) + x], $10);
+        if ((((y * x) and 1) + ((y * x) mod 3)) = 0) then inc(mask[(y * size) + x], $20);
+        if (((((y * x) and 1) + ((y * x) mod 3)) and 1) = 0) then inc(mask[(y * size) + x], $40);
+        if (((((y + x) and 1) + ((y * x) mod 3)) and 1) = 0) then inc(mask[(y * size) + x], $80);
+      end;
+    end;
+  end;
+
+  // Score every pattern on the symbol as it will be printed, format information included
+  best_pattern := 0;
+  best_val := 0;
+  for var pattern := 0 to 7 do
+  begin
+    var bit := 1 shl pattern;
+    for var k := 0 to (size * size) - 1 do
+      if (mask[k] and bit) <> 0 then
+        local[k] := (grid[k] and $01) xor $01
+      else
+        local[k] := grid[k] and $01;
+    add_format_info(local, size, ecc_level, pattern);
+
+    var penalty := evaluate(local, size);
+    if (pattern = 0) or (penalty < best_val) then
+    begin
+      best_pattern := pattern;
+      best_val := penalty;
+    end;
+  end;
+
+  // Apply mask
+  var best_bit := 1 shl best_pattern;
+  for var k := 0 to (size * size) - 1 do
+    if (mask[k] and best_bit) <> 0 then
+      grid[k] := grid[k] xor $01;
+
+  Result := best_pattern;
 end;
 
 procedure add_version_info(var grid : TArrayOfByte; size : NativeInt; version: NativeInt);
@@ -1863,10 +1855,14 @@ begin
 		est_binlen := qr_calc_binlen(version, mode, jisdata, _length, gs1);
 	end;
 
-	// Ensure maxium error correction capacity
-	if(est_binlen <= qr_data_codewords_M[version - 1]) then ecc_level := LEVEL_M;
-	if(est_binlen <= qr_data_codewords_Q[version - 1]) then ecc_level := LEVEL_Q;
-	if(est_binlen <= qr_data_codewords_H[version - 1]) then ecc_level := LEVEL_H;
+	// Ensure maximum error correction capacity unless user-specified. est_binlen is in bits,
+	// the qr_data_codewords_* tables in codewords.
+	if not ((symbol.option_1 >= 1) and (symbol.option_1 <= 4)) then
+	begin
+		if (est_binlen <= 8 * qr_data_codewords_H[version - 1]) then ecc_level := LEVEL_H
+		else if (est_binlen <= 8 * qr_data_codewords_Q[version - 1]) then ecc_level := LEVEL_Q
+		else if (est_binlen <= 8 * qr_data_codewords_M[version - 1]) then ecc_level := LEVEL_M;
+	end;
 
 	target_binlen := qr_data_codewords_L[version - 1]; blocks := qr_blocks_L[version - 1];
 	case(ecc_level) of
@@ -1890,7 +1886,7 @@ begin
 
 	setup_grid(grid, size, version);
 	populate_grid(grid, size, size, fullstream, qr_total_codewords[version - 1]);
-	bitmask := apply_bitmask(grid, size);
+	bitmask := apply_bitmask(grid, size, ecc_level);
 	add_format_info(grid, size, ecc_level, bitmask);
 	if (version >= 7) then
 		add_version_info(grid, size, version);
